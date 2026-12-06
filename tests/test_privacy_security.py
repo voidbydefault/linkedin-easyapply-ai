@@ -267,6 +267,57 @@ def test_csrf_and_origin_enforcement():
     )
     assert r4.status_code == 200
 
+    # Origin: null without Sec-Fetch-Site: same-origin -> 403
+    r5 = client.post(
+        '/accept_nag',
+        headers={'X-CSRF-Token': config_ui.CSRF_TOKEN, 'Origin': 'null'},
+    )
+    assert r5.status_code == 403
+
+    # Origin: null with Sec-Fetch-Site: cross-site -> 403
+    r6 = client.post(
+        '/accept_nag',
+        headers={
+            'X-CSRF-Token': config_ui.CSRF_TOKEN,
+            'Origin': 'null',
+            'Sec-Fetch-Site': 'cross-site',
+        },
+    )
+    assert r6.status_code == 403
+
+    # Sec-Fetch-Site: cross-site without Origin -> 403
+    r7 = client.post(
+        '/accept_nag',
+        headers={'X-CSRF-Token': config_ui.CSRF_TOKEN, 'Sec-Fetch-Site': 'cross-site'},
+    )
+    assert r7.status_code == 403
+
+    # Origin: null with Sec-Fetch-Site: same-origin and valid token -> 200 / 302
+    r8 = client.post(
+        '/accept_nag',
+        headers={
+            'X-CSRF-Token': config_ui.CSRF_TOKEN,
+            'Origin': 'null',
+            'Sec-Fetch-Site': 'same-origin',
+        },
+    )
+    assert r8.status_code == 200
+
+    r9 = client.post(
+        '/save/config/secrets',
+        data={'csrf_token': config_ui.CSRF_TOKEN, 'email': 'user@example.com'},
+        headers={'Origin': 'null', 'Sec-Fetch-Site': 'same-origin'},
+    )
+    assert r9.status_code == 302
+
+    # Origin: http://localhost:5001 with form field csrf_token -> 302
+    r10 = client.post(
+        '/save/config/secrets',
+        data={'csrf_token': config_ui.CSRF_TOKEN, 'email': 'user@example.com'},
+        headers={'Origin': 'http://localhost:5001'},
+    )
+    assert r10.status_code == 302
+
 
 def test_ssrf_and_local_llm_url_validation():
     pytest.importorskip('flask')
@@ -391,8 +442,8 @@ def test_templates_remove_external_cdns_and_include_referrer_policy():
 
     assert 'cdnjs.cloudflare.com' not in html
     assert 'fonts.googleapis.com' not in html
-    assert '<meta name="referrer" content="no-referrer">' in html
-    assert res.headers.get('Referrer-Policy') == 'no-referrer'
+    assert '<meta name="referrer" content="same-origin">' in html
+    assert res.headers.get('Referrer-Policy') == 'same-origin'
     assert res.headers.get('X-Frame-Options') == 'DENY'
     assert res.headers.get('X-Content-Type-Options') == 'nosniff'
 

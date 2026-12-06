@@ -58,11 +58,19 @@ def enforce_local_csrf_and_origin():
     if req_host not in ALLOWED_LOCAL_HOSTS:
         return jsonify({'status': 'error', 'error': 'Untrusted Host header'}), 403
 
+    sec_fetch_site = (request.headers.get('Sec-Fetch-Site') or '').strip().lower()
+    if sec_fetch_site == 'cross-site':
+        return jsonify({'status': 'error', 'error': 'Cross-origin request blocked'}), 403
+
     origin = request.headers.get('Origin')
     if origin:
-        origin_host = (urlparse(origin).hostname or '').lower()
-        if origin_host not in ('127.0.0.1', 'localhost', '::1'):
-            return jsonify({'status': 'error', 'error': 'Cross-origin request blocked'}), 403
+        if origin.strip().lower() == 'null':
+            if sec_fetch_site != 'same-origin':
+                return jsonify({'status': 'error', 'error': 'Cross-origin request blocked'}), 403
+        else:
+            origin_host = (urlparse(origin).hostname or '').lower()
+            if origin_host not in ('127.0.0.1', 'localhost', '::1'):
+                return jsonify({'status': 'error', 'error': 'Cross-origin request blocked'}), 403
     else:
         referer = request.headers.get('Referer')
         if referer:
@@ -83,7 +91,7 @@ def add_header(response):
     response.headers["Expires"] = "0"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Referrer-Policy"] = "same-origin"
     return response
 
 import logging
