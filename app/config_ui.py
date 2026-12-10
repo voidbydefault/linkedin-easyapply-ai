@@ -13,13 +13,18 @@ import subprocess
 import urllib.request
 import urllib.error
 from urllib.parse import urlparse
-from flask import Flask, render_template, request, redirect, url_for, jsonify, send_from_directory
+from flask import Flask, render_template, request, redirect, url_for, jsonify, send_from_directory, send_file
 from datetime import datetime
 
 try:
     from app.defaults import DEFAULT_SEEDS, DEFAULT_GEMINI_MODEL, validate_local_llm_url
 except ImportError:
     from defaults import DEFAULT_SEEDS, DEFAULT_GEMINI_MODEL, validate_local_llm_url
+
+try:
+    from app.backup_restore import create_backup_zip, restore_backup_zip
+except ImportError:
+    from backup_restore import create_backup_zip, restore_backup_zip
 
 # Determine absolute path to static folder
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1197,6 +1202,61 @@ def reset_scout_data():
             return jsonify({'status': 'error', 'message': 'Failed to clear data.'}), 500
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 500
+
+@app.route('/backup', methods=['POST'])
+def backup_data():
+    try:
+        payload = request.get_json(silent=True) or {}
+        categories = payload.get('categories', [])
+        zip_buf, included_files = create_backup_zip(PROJECT_ROOT, categories)
+        if not included_files:
+            return jsonify({'status': 'error', 'message': 'No matching files found for selected backup options.'}), 400
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        return send_file(
+            zip_buf,
+            mimetype='application/zip',
+            as_attachment=True,
+            download_name=f'linkedin_easyapply_backup_{timestamp}.zip',
+        )
+    except ValueError as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 400
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'Backup failed: {e}'}), 500
+
+
+@app.route('/restore', methods=['POST'])
+def restore_data():
+    if os.path.exists(BOT_STATUS_FILE):
+        return jsonify({'status': 'error', 'message': 'Please stop the bot before restoring a backup.'}), 409
+
+    uploaded = request.files.get('file')
+    if not uploaded or not uploaded.filename:
+        return jsonify({'status': 'error', 'message': 'No backup file uploaded.'}), 400
+    if not uploaded.filename.lower().endswith('.zip'):
+        return jsonify({'status': 'error', 'message': 'Backup file must be a .zip archive.'}), 400
+
+    raw_categories = request.form.get('categories', '[]')
+    try:
+        categories = json.loads(raw_categories) if isinstance(raw_categories, str) else raw_categories
+    except json.JSONDecodeError:
+        return jsonify({'status': 'error', 'message': 'Invalid categories format.'}), 400
+
+    try:
+        zip_bytes = uploaded.read()
+        result = restore_backup_zip(PROJECT_ROOT, zip_bytes, categories)
+        restored = result.get('restored', [])
+        if 'config/config.yaml' in restored:
+            VERIFIED_STATUS['job'] = True
+        if 'config/gemini_config.yaml' in restored:
+            VERIFIED_STATUS['gemini'] = True
+        if 'config/bio_config.yaml' in restored:
+            VERIFIED_STATUS['bio'] = True
+        save_persistent_state({'verified': VERIFIED_STATUS})
+        return jsonify({'status': 'success', 'restored': restored, 'skipped': result.get('skipped', [])})
+    except ValueError as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 400
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'Restore failed: {e}'}), 500
 
 @app.route('/get_logs')
 def get_logs():
