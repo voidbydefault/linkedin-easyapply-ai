@@ -502,6 +502,34 @@ class LinkedinEasyApply:
         r'^applied(?:\s+(?:on\s+\S+(?:\s+\S+){0,4}|\d+\s*[a-z]*\s*ago|just now|today|yesterday|\d+\s*(?:s|m|h|d|w|mo|min|hr|hour|day|wk|week|month)s?))?$'
     )
 
+    @staticmethod
+    def _contains_not_recommended_text(text):
+        """Returns True if the text contains the 'We won't recommend this job anymore' message."""
+        if not text:
+            return False
+        normalized = text.replace('\u2019', "'")
+        normalized = re.sub(r'\s+', ' ', normalized).strip().lower()
+        return "we won't recommend this job anymore" in normalized
+
+    def _is_card_not_recommended(self, job_tile):
+        """Detects if a job card contains the 'We won't recommend this job anymore' dismissal text."""
+        self.browser.implicitly_wait(0)
+        try:
+            if self._contains_not_recommended_text(job_tile.text):
+                return True
+            for tag in ('p', 'span', 'div'):
+                try:
+                    for el in job_tile.find_elements(By.TAG_NAME, tag):
+                        if self._contains_not_recommended_text(el.text):
+                            return True
+                except Exception:
+                    pass
+            return False
+        except Exception:
+            return False
+        finally:
+            self.browser.implicitly_wait(4)
+
     def _is_card_already_applied(self, job_tile, job_title="", company=""):
         """Detects LinkedIn's card-level 'Applied' footer badge before clicking a job card."""
         self.browser.implicitly_wait(0)
@@ -880,7 +908,14 @@ class LinkedinEasyApply:
                         print(f"Skipping ({status}{reason_msg}): {job_title}")
                         continue
 
-                    # 1b. LinkedIn Card "Applied" Badge Check (skip before clicking)
+                    # 1b. Not Recommended / Dismissed Check (skip before clicking)
+                    if self._is_card_not_recommended(job_tile):
+                        print(f"Skipping (Not Recommended / Dismissed): {job_title}")
+                        self.db.mark_job_seen(link, job_title, "Skipped-NotRecommended", "We won't recommend this job anymore.", job_id=job_id)
+                        self.write_log("Skipped-NotRecommended", 0, company, job_title, link, location, "We won't recommend this job anymore.")
+                        continue
+
+                    # 1c. LinkedIn Card "Applied" Badge Check (skip before clicking)
                     if self._is_card_already_applied(job_tile, job_title=job_title, company=company):
                         print(f"Skipping (Already Applied on LinkedIn): {job_title}")
                         self.db.mark_job_seen(link, job_title, "Already Applied", "LinkedIn Applied badge", job_id=job_id)
@@ -914,6 +949,11 @@ class LinkedinEasyApply:
                     description = self._get_job_description()
                     if not (description or "").strip():
                         print(f"Skipping (Empty Description - retry later): {job_title}")
+                        continue
+                    if self._contains_not_recommended_text(description):
+                        print(f"Skipping (Not Recommended / Dismissed): {job_title}")
+                        self.db.mark_job_seen(link, job_title, "Skipped-NotRecommended", "We won't recommend this job anymore.", job_id=job_id)
+                        self.write_log("Skipped-NotRecommended", 0, company, job_title, link, location, "We won't recommend this job anymore.")
                         continue
                     print(f"Reading {job_title} at {company} ({len(description)} chars)...")
                     simulate_reading(self.browser, description, min_duration=3.0)
@@ -1111,6 +1151,8 @@ class LinkedinEasyApply:
                 return "Already Applied", True
             if 'applied on ' in pane_text or ('applied ' in pane_text and any(k in pane_text for k in ('ago', 'today', 'just now', 'yesterday'))):
                 return "Already Applied", True
+            if self._contains_not_recommended_text(pane_text):
+                return "Not Recommended (Dismissed)", True
             if 'no longer accepting applications' in pane_text:
                 return "Not Easy Apply (No longer accepting applications)", True
         except Exception as inner_e:

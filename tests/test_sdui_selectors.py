@@ -991,5 +991,102 @@ class TestJobDeduplication(unittest.TestCase):
                 self.assertEqual(bot_applied.apply_to_job(), ("Already Applied", "Button not found"))
 
 
+    def test_skips_not_recommended_job_card_immediately_without_clicking_or_api_call(self):
+        for cls, sleep_mod, read_mod, status_method in (
+            (LinkedinEasyApply, "app.bot.bot.human_sleep", "app.bot.bot.simulate_reading", "get_job_status"),
+            (ScoutBot, "app.bot.scout_bot.human_sleep", "app.bot.scout_bot.simulate_reading", "get_scout_status"),
+        ):
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                dismissed_card = _build_sdui_card("9000000801", "Dismissed Role", "SkipCorp")
+                dismissed_card.text = "We won\u2019t recommend this job anymore."
+                good_card = _build_sdui_card("9000000802", "Good Role", "KeepCorp")
+                details = FakeElement(
+                    tag="div",
+                    attrs={"data-sdui-screen": "com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails"},
+                    text="About the job\nGreat Python role",
+                    children=[FakeElement(tag="button", text="Easy Apply", attrs={"aria-label": "Easy Apply"})],
+                )
+
+                bot = _make_bot(FakeBrowser([dismissed_card, good_card, details]), tmp_dir, cls=cls)
+                bot.ai_handler.evaluate_batch.return_value = {
+                    "https://www.linkedin.com/jobs/view/9000000802/": {"score": 45, "reason": "Proceeded to next"}
+                }
+
+                with patch.object(bot, "_click_job_card", wraps=bot._click_job_card) as mock_click, patch(
+                    sleep_mod
+                ), patch(read_mod), patch("app.bot.bot.smart_click"):
+                    bot.apply_jobs("United States")
+
+                self.assertEqual(mock_click.call_count, 1)
+                mock_click.assert_called_once_with(good_card)
+                bot.ai_handler.evaluate_batch.assert_called_once()
+                evaluated_batch = bot.ai_handler.evaluate_batch.call_args[0][0]
+                self.assertEqual(len(evaluated_batch), 1)
+                self.assertEqual(evaluated_batch[0]["job_id"], "9000000802")
+
+                status_fn = getattr(bot.db, status_method)
+                result = status_fn("https://www.linkedin.com/jobs/view/9000000801/", job_id="9000000801")
+                self.assertEqual(result[0], "Skipped-NotRecommended")
+                self.assertIn("recommend this job anymore", result[1])
+
+    def test_skips_not_recommended_job_in_details_pane_or_description_without_api_call(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            pane_straight = FakeElement(
+                tag="div",
+                attrs={"data-sdui-screen": "com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails"},
+                text="We won't recommend this job anymore.",
+            )
+            bot_straight = _make_bot(FakeBrowser([pane_straight]), tmp_dir)
+            result_straight = bot_straight._check_job_eligibility_once()
+            self.assertEqual(result_straight, ("Not Recommended (Dismissed)", True))
+
+            pane_curly = FakeElement(
+                tag="div",
+                attrs={"data-sdui-screen": "com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails"},
+                text="We won\u2019t recommend this job anymore.",
+            )
+            bot_curly = _make_bot(FakeBrowser([pane_curly]), tmp_dir)
+            result_curly = bot_curly._check_job_eligibility_once()
+            self.assertEqual(result_curly, ("Not Recommended (Dismissed)", True))
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            card_bad = _build_sdui_card("9000000803", "Bad Role", "NoCorp")
+            card_good = _build_sdui_card("9000000804", "Good Role", "YesCorp")
+            details = FakeElement(
+                tag="div",
+                attrs={"data-sdui-screen": "com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails"},
+                text="About the job\nGreat Python role",
+                children=[FakeElement(tag="button", text="Easy Apply", attrs={"aria-label": "Easy Apply"})],
+            )
+
+            scout_bot = _make_bot(FakeBrowser([card_bad, card_good, details]), tmp_dir, cls=ScoutBot)
+            scout_bot.ai_handler.evaluate_batch.return_value = {
+                "https://www.linkedin.com/jobs/view/9000000804/": {"score": 80, "reason": "Good fit"}
+            }
+
+            with patch.object(
+                scout_bot,
+                "_get_job_description",
+                side_effect=["We won\u2019t recommend this job anymore.", "Great Python role"],
+            ), patch(
+                "app.bot.scout_bot.human_sleep"
+            ), patch("app.bot.scout_bot.simulate_reading") as mock_read, patch(
+                "app.bot.bot.smart_click"
+            ):
+                scout_bot.apply_jobs("United States")
+
+            self.assertEqual(mock_read.call_count, 1)
+            scout_bot.ai_handler.evaluate_batch.assert_called_once()
+            evaluated_batch = scout_bot.ai_handler.evaluate_batch.call_args[0][0]
+            self.assertEqual(len(evaluated_batch), 1)
+            self.assertEqual(evaluated_batch[0]["job_id"], "9000000804")
+
+            status = scout_bot.db.get_scout_status(
+                "https://www.linkedin.com/jobs/view/9000000803/", job_id="9000000803"
+            )
+            self.assertEqual(status[0], "Skipped-NotRecommended")
+            self.assertIn("recommend this job anymore", status[1])
+
+
 if __name__ == "__main__":
     unittest.main()

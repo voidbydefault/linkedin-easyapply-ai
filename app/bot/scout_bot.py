@@ -88,6 +88,11 @@ class ScoutBot(LinkedinEasyApply):
                         print(f"Skipping (Already Scanned - {status}{reason_msg}): {job_title}")
                         continue
 
+                    if self._is_card_not_recommended(job_tile):
+                        print(f"Skipping (Not Recommended / Dismissed): {job_title}")
+                        self.db.mark_scout_seen(link, job_title, "Skipped-NotRecommended", "We won't recommend this job anymore.", job_id=job_id)
+                        continue
+
                     if self._is_card_already_applied(job_tile, job_title=job_title, company=company):
                         print(f"Skipping (Already Applied on LinkedIn): {job_title}")
                         self.db.mark_scout_seen(link, job_title, "Already Applied", "LinkedIn Applied badge", job_id=job_id)
@@ -111,6 +116,12 @@ class ScoutBot(LinkedinEasyApply):
                     if not (description or "").strip():
                         print(f"Skipping (Empty Description - retry later): {job_title}")
                         continue
+
+                    if self._contains_not_recommended_text(description):
+                        print(f"Skipping (Not Recommended / Dismissed): {job_title}")
+                        self.db.mark_scout_seen(link, job_title, "Skipped-NotRecommended", "We won't recommend this job anymore.", job_id=job_id)
+                        continue
+
                     simulate_reading(self.browser, description, min_duration=2.0)
 
                     # Heuristics (Local Filter)
