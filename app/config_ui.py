@@ -2,6 +2,7 @@ import csv
 import hmac
 import os
 import secrets
+import socket
 import sys
 import time
 import webbrowser
@@ -1066,29 +1067,43 @@ def validate_configs():
     
     return jsonify({'valid': len(missing) == 0, 'missing': missing})
 
-@app.route('/dashboard')
-def open_dashboard():
-    global DASHBOARD_PROCESS
+def _launch_streamlit_dashboard(process, script_name, port, label, timeout=15.0):
+    """Start a Streamlit dashboard process if needed and wait until its port accepts connections."""
+    if process is None or process.poll() is not None:
+        dashboard_path = os.path.join(BASE_DIR, script_name)
+        print(f"Launching {label} from: {dashboard_path}")
 
-    if DASHBOARD_PROCESS is None or DASHBOARD_PROCESS.poll() is not None:
-
-        dashboard_path = os.path.join(BASE_DIR, 'dashboard.py')
-        print(f"Launching dashboard from: {dashboard_path}")
-
-        DASHBOARD_PROCESS = subprocess.Popen(
+        process = subprocess.Popen(
             [
-                sys.executable, "-m", "streamlit", "run", "dashboard.py",
-                "--server.port=8501",
+                sys.executable, "-m", "streamlit", "run", script_name,
+                f"--server.port={port}",
                 "--server.address=127.0.0.1",
                 "--server.headless=true",
                 "--browser.gatherUsageStats=false",
             ],
             cwd=BASE_DIR,
-            shell=False
+            shell=False,
         )
 
-        time.sleep(2)
-        
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                break
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                    time.sleep(0.3)
+                    break
+            except OSError:
+                time.sleep(0.25)
+
+    return process
+
+@app.route('/dashboard')
+def open_dashboard():
+    global DASHBOARD_PROCESS
+    DASHBOARD_PROCESS = _launch_streamlit_dashboard(
+        DASHBOARD_PROCESS, 'dashboard.py', 8501, 'dashboard'
+    )
     return redirect("http://localhost:8501")
 
 SCOUT_DASHBOARD_PROCESS = None
@@ -1096,26 +1111,9 @@ SCOUT_DASHBOARD_PROCESS = None
 @app.route('/scout_dashboard')
 def open_scout_dashboard():
     global SCOUT_DASHBOARD_PROCESS
-
-    if SCOUT_DASHBOARD_PROCESS is None or SCOUT_DASHBOARD_PROCESS.poll() is not None:
-
-        dashboard_path = os.path.join(BASE_DIR, 'scout_dashboard.py')
-        print(f"Launching Scout Dashboard from: {dashboard_path}")
-
-        SCOUT_DASHBOARD_PROCESS = subprocess.Popen(
-            [
-                sys.executable, "-m", "streamlit", "run", "scout_dashboard.py",
-                "--server.port=8511",
-                "--server.address=127.0.0.1",
-                "--server.headless=true",
-                "--browser.gatherUsageStats=false",
-            ],
-            cwd=BASE_DIR,
-            shell=False
-        )
-
-        time.sleep(2)
-        
+    SCOUT_DASHBOARD_PROCESS = _launch_streamlit_dashboard(
+        SCOUT_DASHBOARD_PROCESS, 'scout_dashboard.py', 8511, 'Scout Dashboard'
+    )
     return redirect("http://localhost:8511")
 
 @app.route('/run', methods=['POST'])
