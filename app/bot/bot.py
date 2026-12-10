@@ -23,7 +23,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 # Local modules
 from .database import JobDatabase
 from .forms import ApplicationForm
-from .utils import check_stop_signal, human_sleep, smart_click, scroll_slow, simulate_reading
+from .utils import check_stop_signal, human_sleep, safe_sleep, smart_click, scroll_slow, simulate_reading
 
 class LinkedinEasyApply:
     def __init__(self, parameters, driver, ai_config, ai_handler_instance, user_profile, active_positions):
@@ -1290,25 +1290,43 @@ class LinkedinEasyApply:
                         try:
                             if el.is_selected() or el.get_attribute('checked') is not None:
                                 return True
+                            # Only scroll if element is outside the viewport
                             try:
-                                self.browser.execute_script("arguments[0].scrollIntoView({block: 'center'});", el)
+                                offscreen = self.browser.execute_script(
+                                    "const r = arguments[0].getBoundingClientRect();"
+                                    "return r.top < 80 || r.bottom > (window.innerHeight - 80);",
+                                    el
+                                )
+                                if offscreen:
+                                    self.browser.execute_script(
+                                        "arguments[0].scrollIntoView({behavior: 'smooth', block: 'nearest'});", el
+                                    )
+                                    safe_sleep(random.uniform(0.25, 0.55))
                             except Exception:
                                 pass
-                            if el.is_displayed():
-                                smart_click(self.browser, el)
-                            else:
-                                el_id = el.get_attribute('id')
-                                if el_id:
-                                    try:
-                                        lbl = self.browser.find_element(By.CSS_SELECTOR, f'label[for="{el_id}"]')
+                            # Prefer clicking visible label, then visible input, then JS fallback
+                            clicked = False
+                            el_id = el.get_attribute('id')
+                            if el_id:
+                                try:
+                                    lbl = self.browser.find_element(By.CSS_SELECTOR, f'label[for="{el_id}"]')
+                                    if lbl.is_displayed():
                                         smart_click(self.browser, lbl)
-                                    except Exception:
-                                        smart_click(self.browser, el)
-                                else:
-                                    try:
-                                        smart_click(self.browser, el)
-                                    except Exception:
-                                        self.browser.execute_script("arguments[0].click();", el)
+                                        clicked = True
+                                except Exception:
+                                    pass
+                            if not clicked and el.is_displayed():
+                                try:
+                                    smart_click(self.browser, el)
+                                    clicked = True
+                                except Exception:
+                                    pass
+                            if not clicked:
+                                try:
+                                    self.browser.execute_script("arguments[0].click();", el)
+                                except Exception:
+                                    continue
+                            safe_sleep(random.uniform(0.35, 0.95))
                             return True
                         except Exception:
                             continue
@@ -1349,6 +1367,10 @@ class LinkedinEasyApply:
         if not (need_easy_apply or need_exp or need_remote or need_jt or need_date):
             return False
 
+        # Natural page-settle pause before searching for the All Filters button
+        if is_sdui_results:
+            safe_sleep(random.uniform(1.0, 2.2))
+
         btns = []
         self.browser.implicitly_wait(0)
         try:
@@ -1364,7 +1386,7 @@ class LinkedinEasyApply:
             if not btns:
                 return False
             smart_click(self.browser, btns[0])
-            human_sleep(1.5, 0.5)
+            human_sleep(2.0, 0.6)
         except Exception:
             return False
         finally:
@@ -1372,57 +1394,73 @@ class LinkedinEasyApply:
 
         toggled_any = False
 
-        if need_easy_apply:
-            if self._select_sdui_filter_option(('Easy Apply',)):
+        # Build filter tasks as callables and shuffle to avoid deterministic click order
+        exp_label_map = {
+            'internship': ('Internship',),
+            'entry': ('Entry-level', 'Entry level'),
+            'associate': ('Associate',),
+            'mid-senior level': ('Senior', 'Mid-Senior level'),
+            'manager': ('Manager',),
+            'director': ('Director',),
+            'executive': ('Executive',),
+        }
+        jt_label_map = {
+            'full-time': ('Full-time',),
+            'contract': ('Contract',),
+            'part-time': ('Part-time',),
+            'temporary': ('Temporary',),
+            'internship': ('Internship',),
+            'volunteer': ('Volunteer',),
+            'other': ('Other',),
+        }
+
+        def _task_easy_apply():
+            if need_easy_apply:
+                return self._select_sdui_filter_option(('Easy Apply',))
+            return False
+
+        def _task_remote():
+            if need_remote:
+                return self._select_sdui_filter_option(('Remote',))
+            return False
+
+        def _task_exp():
+            changed = False
+            if need_exp:
+                for k in active_exp:
+                    if k in exp_label_map:
+                        if self._select_sdui_filter_option(exp_label_map[k]):
+                            changed = True
+            return changed
+
+        def _task_jt():
+            changed = False
+            if need_jt:
+                for k in active_jt:
+                    if k in jt_label_map:
+                        if self._select_sdui_filter_option(jt_label_map[k]):
+                            changed = True
+            return changed
+
+        def _task_date():
+            if need_date:
+                if date_cfg.get('24 hours'):
+                    return self._select_sdui_filter_option(('Past 24 hours',))
+                elif date_cfg.get('week'):
+                    return self._select_sdui_filter_option(('Past week',))
+                elif date_cfg.get('month'):
+                    return self._select_sdui_filter_option(('Past month',))
+            return False
+
+        tasks = [_task_easy_apply, _task_remote, _task_exp, _task_jt, _task_date]
+        random.shuffle(tasks)
+
+        for task in tasks:
+            if task():
                 toggled_any = True
-
-        if need_remote:
-            if self._select_sdui_filter_option(('Remote',)):
-                toggled_any = True
-
-        if need_exp:
-            exp_label_map = {
-                'internship': ('Internship',),
-                'entry': ('Entry-level', 'Entry level'),
-                'associate': ('Associate',),
-                'mid-senior level': ('Senior', 'Mid-Senior level'),
-                'manager': ('Manager',),
-                'director': ('Director',),
-                'executive': ('Executive',),
-            }
-            for k in active_exp:
-                if k in exp_label_map:
-                    if self._select_sdui_filter_option(exp_label_map[k]):
-                        toggled_any = True
-
-        if need_jt:
-            jt_label_map = {
-                'full-time': ('Full-time',),
-                'contract': ('Contract',),
-                'part-time': ('Part-time',),
-                'temporary': ('Temporary',),
-                'internship': ('Internship',),
-                'volunteer': ('Volunteer',),
-                'other': ('Other',),
-            }
-            for k in active_jt:
-                if k in jt_label_map:
-                    if self._select_sdui_filter_option(jt_label_map[k]):
-                        toggled_any = True
-
-        if need_date:
-            if date_cfg.get('24 hours'):
-                if self._select_sdui_filter_option(('Past 24 hours',)):
-                    toggled_any = True
-            elif date_cfg.get('week'):
-                if self._select_sdui_filter_option(('Past week',)):
-                    toggled_any = True
-            elif date_cfg.get('month'):
-                if self._select_sdui_filter_option(('Past month',)):
-                    toggled_any = True
 
         if toggled_any:
-            human_sleep(0.5, 0.2)
+            safe_sleep(random.uniform(0.8, 1.8))
             print(f"🔎 Applied SDUI All-Filters (exp={active_exp if need_exp else []}, easy_apply={need_easy_apply})")
 
         self.browser.implicitly_wait(0)

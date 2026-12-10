@@ -1128,6 +1128,7 @@ class TestSduiAllFiltersFallback(unittest.TestCase):
 
             with patch.object(browser, "find_elements", side_effect=patched_find), \
                  patch("app.bot.bot.human_sleep"), \
+                 patch("app.bot.bot.safe_sleep"), \
                  patch("app.bot.bot.smart_click", side_effect=lambda br, el: el.click()):
                 res = bot._apply_sdui_all_filters()
 
@@ -1168,6 +1169,7 @@ class TestSduiAllFiltersFallback(unittest.TestCase):
 
             with patch.object(browser, "find_elements", side_effect=patched_find), \
                  patch("app.bot.bot.human_sleep"), \
+                 patch("app.bot.bot.safe_sleep"), \
                  patch("app.bot.bot.smart_click", side_effect=lambda br, el: el.click()):
                 scout_bot._apply_sdui_all_filters()
 
@@ -1206,6 +1208,7 @@ class TestSduiAllFiltersFallback(unittest.TestCase):
 
             with patch.object(browser, "find_elements", side_effect=patched_find), \
                  patch("app.bot.bot.human_sleep"), \
+                 patch("app.bot.bot.safe_sleep"), \
                  patch("app.bot.bot.smart_click", side_effect=lambda br, el: el.click()):
                 res = bot._apply_sdui_all_filters()
 
@@ -1225,6 +1228,7 @@ class TestSduiAllFiltersFallback(unittest.TestCase):
 
             with patch.object(browser, "find_elements") as mock_find, \
                  patch("app.bot.bot.human_sleep"), \
+                 patch("app.bot.bot.safe_sleep"), \
                  patch("app.bot.bot.smart_click", side_effect=lambda br, el: el.click()):
                 res = bot._apply_sdui_all_filters()
 
