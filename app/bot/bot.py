@@ -75,6 +75,9 @@ class LinkedinEasyApply:
         self.form = ApplicationForm(self.browser, self.ai_handler, self.user_profile_text, parameters)
         self.form.setup_ai_config(self.ai_settings.get('let_ai_guess_answer', False))
 
+        self.parameters = parameters
+        self._include_easy_apply_filter = True
+
 
     def load_daily_state(self):
         """Loads the daily application count from a JSON state file."""
@@ -1270,6 +1273,173 @@ class LinkedinEasyApply:
         finally:
             self.browser.implicitly_wait(4)
 
+    def _select_sdui_filter_option(self, aria_labels):
+        """Toggles a filter option in the SDUI All Filters drawer by matching aria-label candidates."""
+        self.browser.implicitly_wait(0)
+        try:
+            for label in aria_labels:
+                for scope_sel in (
+                    f'aside input[aria-label="{label}"]',
+                    f'input[aria-label="{label}"]',
+                ):
+                    try:
+                        els = self.browser.find_elements(By.CSS_SELECTOR, scope_sel)
+                    except Exception:
+                        continue
+                    for el in els:
+                        try:
+                            if el.is_selected() or el.get_attribute('checked') is not None:
+                                return True
+                            try:
+                                self.browser.execute_script("arguments[0].scrollIntoView({block: 'center'});", el)
+                            except Exception:
+                                pass
+                            if el.is_displayed():
+                                smart_click(self.browser, el)
+                            else:
+                                el_id = el.get_attribute('id')
+                                if el_id:
+                                    try:
+                                        lbl = self.browser.find_element(By.CSS_SELECTOR, f'label[for="{el_id}"]')
+                                        smart_click(self.browser, lbl)
+                                    except Exception:
+                                        smart_click(self.browser, el)
+                                else:
+                                    try:
+                                        smart_click(self.browser, el)
+                                    except Exception:
+                                        self.browser.execute_script("arguments[0].click();", el)
+                            return True
+                        except Exception:
+                            continue
+            return False
+        finally:
+            self.browser.implicitly_wait(4)
+
+    def _apply_sdui_all_filters(self):
+        """Applies configured filters via LinkedIn's SDUI All Filters drawer when URL params were stripped."""
+        current_url = getattr(self.browser, 'current_url', '') or ''
+        params = getattr(self, 'parameters', None) or {}
+
+        need_easy_apply = getattr(self, '_include_easy_apply_filter', True) and 'f_AL=true' not in current_url
+        exp_cfg = params.get('experienceLevel', {})
+        active_exp = [k for k, v in exp_cfg.items() if v]
+        need_exp = bool(active_exp) and 'f_E=' not in current_url
+        need_remote = bool(params.get('remote')) and 'f_WT=' not in current_url
+        jt_cfg = params.get('jobTypes', {})
+        active_jt = [k for k, v in jt_cfg.items() if v]
+        need_jt = bool(active_jt) and 'f_JT=' not in current_url
+        date_cfg = params.get('date', {})
+        need_date = any(date_cfg.values()) and 'f_TPR=' not in current_url
+
+        if not (need_easy_apply or need_exp or need_remote or need_jt or need_date):
+            return False
+
+        btns = []
+        self.browser.implicitly_wait(0)
+        try:
+            deadline = time.time() + (3.0 if '/jobs/search-results' in current_url else 0.0)
+            while True:
+                btns = [
+                    b for b in self.browser.find_elements(By.CSS_SELECTOR, 'button[componentkey="SearchResults_AllFiltersButton"]')
+                    if b.is_displayed()
+                ]
+                if btns or time.time() >= deadline:
+                    break
+                time.sleep(0.3)
+            if not btns:
+                return False
+            smart_click(self.browser, btns[0])
+            human_sleep(1.5, 0.5)
+        except Exception:
+            return False
+        finally:
+            self.browser.implicitly_wait(4)
+
+        toggled_any = False
+
+        if need_easy_apply:
+            if self._select_sdui_filter_option(('Easy Apply',)):
+                toggled_any = True
+
+        if need_remote:
+            if self._select_sdui_filter_option(('Remote',)):
+                toggled_any = True
+
+        if need_exp:
+            exp_label_map = {
+                'internship': ('Internship',),
+                'entry': ('Entry-level', 'Entry level'),
+                'associate': ('Associate',),
+                'mid-senior level': ('Senior', 'Mid-Senior level'),
+                'manager': ('Manager',),
+                'director': ('Director',),
+                'executive': ('Executive',),
+            }
+            for k in active_exp:
+                if k in exp_label_map:
+                    if self._select_sdui_filter_option(exp_label_map[k]):
+                        toggled_any = True
+
+        if need_jt:
+            jt_label_map = {
+                'full-time': ('Full-time',),
+                'contract': ('Contract',),
+                'part-time': ('Part-time',),
+                'temporary': ('Temporary',),
+                'internship': ('Internship',),
+                'volunteer': ('Volunteer',),
+                'other': ('Other',),
+            }
+            for k in active_jt:
+                if k in jt_label_map:
+                    if self._select_sdui_filter_option(jt_label_map[k]):
+                        toggled_any = True
+
+        if need_date:
+            if date_cfg.get('24 hours'):
+                if self._select_sdui_filter_option(('Past 24 hours',)):
+                    toggled_any = True
+            elif date_cfg.get('week'):
+                if self._select_sdui_filter_option(('Past week',)):
+                    toggled_any = True
+            elif date_cfg.get('month'):
+                if self._select_sdui_filter_option(('Past month',)):
+                    toggled_any = True
+
+        self.browser.implicitly_wait(0)
+        try:
+            if toggled_any:
+                xpaths = (
+                    '//aside//a[.//span[normalize-space(.)="Show results"]]',
+                    '//aside//button[.//span[normalize-space(.)="Show results"]]',
+                    '//a[.//span[normalize-space(.)="Show results"]]',
+                    '//button[.//span[normalize-space(.)="Show results"]]',
+                )
+                for xp in xpaths:
+                    try:
+                        els = self.browser.find_elements(By.XPATH, xp)
+                        for el in els:
+                            if el.is_displayed() and el.is_enabled():
+                                smart_click(self.browser, el)
+                                human_sleep(2.5, 0.5)
+                                return True
+                    except Exception:
+                        continue
+            else:
+                for close_sel in ('aside button[aria-label="Dismiss"]', 'button[aria-label="Dismiss"]'):
+                    try:
+                        for c_btn in self.browser.find_elements(By.CSS_SELECTOR, close_sel):
+                            if c_btn.is_displayed():
+                                smart_click(self.browser, c_btn)
+                                return False
+                    except Exception:
+                        continue
+        finally:
+            self.browser.implicitly_wait(4)
+
+        return toggled_any
+
     def next_job_page(self, position, location, page):
         if page > 0 and self._try_click_next_page(page):
             return
@@ -1281,4 +1451,6 @@ class LinkedinEasyApply:
         if self.base_search_url:
             search_url += f"&{self.base_search_url}"
         self.browser.get(search_url)
+        if page == 0:
+            self._apply_sdui_all_filters()
 

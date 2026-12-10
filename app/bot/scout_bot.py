@@ -8,6 +8,7 @@ from selenium.common.exceptions import StaleElementReferenceException
 class ScoutBot(LinkedinEasyApply):
     def __init__(self, parameters, driver, ai_config, ai_handler_instance, user_profile, active_positions):
         super().__init__(parameters, driver, ai_config, ai_handler_instance, user_profile, active_positions)
+        self._include_easy_apply_filter = False
         print("🔭 Scout Bot Initialized. Application Limit Ignored.")
         # Ensure scout table exists
         self.db.init_scout_table()

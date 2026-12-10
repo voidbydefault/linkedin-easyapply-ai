@@ -1088,5 +1088,109 @@ class TestJobDeduplication(unittest.TestCase):
             self.assertIn("recommend this job anymore", status[1])
 
 
+class TestSduiAllFiltersFallback(unittest.TestCase):
+    def test_applies_director_and_easy_apply_when_url_strips_params(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            browser = FakeBrowser()
+            bot = _make_bot(browser, tmp_dir)
+            bot.parameters = {
+                "experienceLevel": {"director": True, "mid-senior level": True},
+                "remote": True,
+                "date": {"24 hours": True},
+            }
+            bot._include_easy_apply_filter = True
+
+            browser.current_url = "https://www.linkedin.com/jobs/search-results/?keywords=CFO&f_TPR=r86400"
+
+            all_filters_btn = FakeElement(tag="button", attrs={"componentkey": "SearchResults_AllFiltersButton"})
+            easy_apply_el = FakeElement(tag="input", attrs={"aria-label": "Easy Apply"})
+            remote_el = FakeElement(tag="input", attrs={"aria-label": "Remote"})
+            director_el = FakeElement(tag="input", attrs={"aria-label": "Director"})
+            senior_el = FakeElement(tag="input", attrs={"aria-label": "Senior"})
+            show_results_el = FakeElement(tag="a", text="Show results")
+
+            original_find = browser.find_elements
+
+            def patched_find(by, value):
+                if by == By.CSS_SELECTOR and 'componentkey="SearchResults_AllFiltersButton"' in value:
+                    return [all_filters_btn]
+                if by == By.CSS_SELECTOR and 'aria-label="Easy Apply"' in value:
+                    return [easy_apply_el]
+                if by == By.CSS_SELECTOR and 'aria-label="Remote"' in value:
+                    return [remote_el]
+                if by == By.CSS_SELECTOR and 'aria-label="Director"' in value:
+                    return [director_el]
+                if by == By.CSS_SELECTOR and 'aria-label="Senior"' in value:
+                    return [senior_el]
+                if by == By.XPATH and "Show results" in value:
+                    return [show_results_el]
+                return original_find(by, value)
+
+            with patch.object(browser, "find_elements", side_effect=patched_find), \
+                 patch("app.bot.bot.human_sleep"), \
+                 patch("app.bot.bot.smart_click", side_effect=lambda br, el: el.click()):
+                res = bot._apply_sdui_all_filters()
+
+            self.assertTrue(res)
+            self.assertTrue(all_filters_btn.clicked)
+            self.assertTrue(easy_apply_el.clicked)
+            self.assertTrue(remote_el.clicked)
+            self.assertTrue(director_el.clicked)
+            self.assertTrue(senior_el.clicked)
+            self.assertTrue(show_results_el.clicked)
+
+    def test_scout_bot_omits_easy_apply_in_sdui_filters(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            browser = FakeBrowser()
+            scout_bot = _make_bot(browser, tmp_dir, cls=ScoutBot)
+            scout_bot.parameters = {"experienceLevel": {"director": True}}
+            self.assertFalse(scout_bot._include_easy_apply_filter)
+
+            browser.current_url = "https://www.linkedin.com/jobs/search-results/?keywords=CFO"
+
+            all_filters_btn = FakeElement(tag="button", attrs={"componentkey": "SearchResults_AllFiltersButton"})
+            easy_apply_el = FakeElement(tag="input", attrs={"aria-label": "Easy Apply"})
+            director_el = FakeElement(tag="input", attrs={"aria-label": "Director"})
+            show_results_el = FakeElement(tag="a", text="Show results")
+
+            original_find = browser.find_elements
+
+            def patched_find(by, value):
+                if by == By.CSS_SELECTOR and 'componentkey="SearchResults_AllFiltersButton"' in value:
+                    return [all_filters_btn]
+                if by == By.CSS_SELECTOR and 'aria-label="Easy Apply"' in value:
+                    return [easy_apply_el]
+                if by == By.CSS_SELECTOR and 'aria-label="Director"' in value:
+                    return [director_el]
+                if by == By.XPATH and "Show results" in value:
+                    return [show_results_el]
+                return original_find(by, value)
+
+            with patch.object(browser, "find_elements", side_effect=patched_find), \
+                 patch("app.bot.bot.human_sleep"), \
+                 patch("app.bot.bot.smart_click", side_effect=lambda br, el: el.click()):
+                scout_bot._apply_sdui_all_filters()
+
+            self.assertTrue(director_el.clicked)
+            self.assertFalse(easy_apply_el.clicked)
+
+    def test_skips_drawer_when_url_params_already_present(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            browser = FakeBrowser()
+            bot = _make_bot(browser, tmp_dir)
+            bot.parameters = {"experienceLevel": {"director": True}}
+            bot._include_easy_apply_filter = True
+
+            browser.current_url = "https://www.linkedin.com/jobs/search/?keywords=CFO&f_AL=true&f_E=5"
+
+            with patch.object(browser, "find_elements") as mock_find, \
+                 patch("app.bot.bot.human_sleep"), \
+                 patch("app.bot.bot.smart_click", side_effect=lambda br, el: el.click()):
+                res = bot._apply_sdui_all_filters()
+
+            self.assertFalse(res)
+            mock_find.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
