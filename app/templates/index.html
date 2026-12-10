@@ -123,10 +123,14 @@
         </div>
     </div>
 
-    <!-- Stop Button Container (Hidden by default, shown when running) -->
-    <div id="stop-container" style="display: none; justify-content: center; margin-bottom: 24px;">
+    <!-- Stop & Pause Button Container (Hidden by default, shown when running) -->
+    <div id="stop-container" style="display: none; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 24px;">
+        <button id="btnPauseResume" type="button" class="btn btn-large" onclick="togglePauseBot()"
+            style="background-color: #f59e0b; color: #111827; border: none; width: 100%; max-width: 240px; font-size: 1.1rem; display: flex; align-items: center; justify-content: center; gap: 8px;">
+            ⏸️ Pause Bot
+        </button>
         <button id="btnStop" type="button" class="btn btn-large" onclick="stopBot()"
-            style="background-color: #ef4444; color: white; border: none; width: 100%; max-width: 460px; font-size: 1.2rem; display: flex; align-items: center; justify-content: center; gap: 10px;">
+            style="background-color: #ef4444; color: white; border: none; width: 100%; max-width: 320px; font-size: 1.1rem; display: flex; align-items: center; justify-content: center; gap: 10px;">
             🛑 Stop Bot Execution
         </button>
     </div>
@@ -210,6 +214,8 @@
     const ACTION_ROW = document.querySelector('.action-row'); // To hide/show actions
     let isUserScrolling = false;
     let isStopping = false;
+    const BTN_PAUSE_RESUME = document.getElementById('btnPauseResume');
+    let isPaused = false;
 
     // Detect scrolling
     TERMINAL.addEventListener('scroll', () => {
@@ -316,6 +322,7 @@
 
             if (data.running) {
                 // RUNNING
+                isPaused = Boolean(data.paused);
                 if (stopContainer) stopContainer.style.display = 'flex';
                 if (ACTION_ROW) ACTION_ROW.style.display = 'none';
 
@@ -329,14 +336,34 @@
                         ? `🛑 Stop Bot Execution (${modeLabel})`
                         : '🛑 Stop Bot Execution';
                 }
+
+                if (BTN_PAUSE_RESUME) {
+                    BTN_PAUSE_RESUME.disabled = false;
+                    BTN_PAUSE_RESUME.style.display = 'flex';
+                    if (isPaused) {
+                        BTN_PAUSE_RESUME.textContent = '▶️ Resume Bot';
+                        BTN_PAUSE_RESUME.style.backgroundColor = '#10b981';
+                        BTN_PAUSE_RESUME.style.color = 'white';
+                    } else {
+                        BTN_PAUSE_RESUME.textContent = '⏸️ Pause Bot';
+                        BTN_PAUSE_RESUME.style.backgroundColor = '#f59e0b';
+                        BTN_PAUSE_RESUME.style.color = '#111827';
+                    }
+                }
             } else {
                 // STOPPED
                 isStopping = false;
+                isPaused = false;
                 if (stopContainer) stopContainer.style.display = 'none';
                 if (ACTION_ROW) ACTION_ROW.style.display = 'grid'; // Restore grid
 
                 BTN_STOP.disabled = true;
                 BTN_STOP.style.display = 'none'; // Ensure hidden
+
+                if (BTN_PAUSE_RESUME) {
+                    BTN_PAUSE_RESUME.disabled = true;
+                    BTN_PAUSE_RESUME.style.display = 'none';
+                }
 
                 // Reset buttons inside action row just in case
                 BTN_RUN.disabled = false;
@@ -398,6 +425,26 @@
                 alert('Missing config: ' + data.missing.join(', '));
             }
         } catch (e) { alert('Error: ' + e); btn.disabled = false; }
+    }
+
+    async function togglePauseBot() {
+        if (!BTN_PAUSE_RESUME) return;
+        const endpoint = isPaused ? '/resume_bot' : '/pause_bot';
+        BTN_PAUSE_RESUME.disabled = true;
+        BTN_PAUSE_RESUME.textContent = isPaused ? 'Resuming...' : 'Pausing...';
+        try {
+            const response = await fetch(endpoint, { method: 'POST' });
+            const result = await response.json();
+            if (result.status === 'error') {
+                alert('Error: ' + result.message);
+            } else {
+                await checkStatus();
+            }
+        } catch (e) {
+            alert('Error toggling pause: ' + e);
+        } finally {
+            BTN_PAUSE_RESUME.disabled = false;
+        }
     }
 
     async function stopBot() {

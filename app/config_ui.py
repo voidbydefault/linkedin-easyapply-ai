@@ -128,6 +128,7 @@ SECRETS_CONFIG = os.path.join(CONFIG_DIR, 'secrets.yaml')
 BIO_CONFIG = os.path.join(CONFIG_DIR, 'bio_config.yaml')
 README_PATH = os.path.join(PROJECT_ROOT, 'README.md')
 BOT_STATUS_FILE = os.path.join(CONFIG_DIR, '.bot_active')
+BOT_PAUSE_FILE = os.path.join(CONFIG_DIR, '.bot_paused')
 
 def recursive_merge(default, user):
     """Recursively merge dictionary user into default."""
@@ -145,13 +146,14 @@ def recursive_merge(default, user):
 @app.route('/bot_status')
 def bot_status():
     if os.path.exists(BOT_STATUS_FILE):
+        paused = os.path.exists(BOT_PAUSE_FILE)
         try:
             with open(BOT_STATUS_FILE, 'r') as f:
                 mode = f.read().strip()
-            return jsonify({'running': True, 'mode': mode})
+            return jsonify({'running': True, 'mode': mode, 'paused': paused})
         except:
-            return jsonify({'running': True, 'mode': 'unknown'})
-    return jsonify({'running': False, 'mode': None})
+            return jsonify({'running': True, 'mode': 'unknown', 'paused': paused})
+    return jsonify({'running': False, 'mode': None, 'paused': False})
 
 def load_persistent_state():
     if os.path.exists(STATE_FILE):
@@ -1119,6 +1121,12 @@ def open_scout_dashboard():
 @app.route('/run', methods=['POST'])
 def run_bot():
 
+    if os.path.exists(BOT_PAUSE_FILE):
+        try:
+            os.remove(BOT_PAUSE_FILE)
+        except Exception:
+            pass
+
     with open(SIGNAL_FILE, 'w') as f:
         f.write("done")
     return jsonify({'status': 'success', 'message': 'Bot starting in background'})
@@ -1128,12 +1136,44 @@ SCOUT_PROCESS = None
 @app.route('/run_scout', methods=['POST'])
 def run_scout():
     # Signal main process to run ScoutBot
+    if os.path.exists(BOT_PAUSE_FILE):
+        try:
+            os.remove(BOT_PAUSE_FILE)
+        except Exception:
+            pass
+
     with open(SIGNAL_FILE, 'w') as f:
         f.write("scout")
     return jsonify({'status': 'success', 'message': 'Scout Mode starting...'})
 
+@app.route('/pause_bot', methods=['POST'])
+def pause_bot():
+    if not os.path.exists(BOT_STATUS_FILE):
+        return jsonify({'status': 'ignored', 'paused': False, 'message': 'Bot not running.'})
+    try:
+        with open(BOT_PAUSE_FILE, 'w') as f:
+            f.write('paused')
+        return jsonify({'status': 'success', 'paused': True, 'message': 'Pause signal sent.'})
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+@app.route('/resume_bot', methods=['POST'])
+def resume_bot():
+    if os.path.exists(BOT_PAUSE_FILE):
+        try:
+            os.remove(BOT_PAUSE_FILE)
+            return jsonify({'status': 'success', 'paused': False, 'message': 'Resume signal sent.'})
+        except Exception as e:
+            return jsonify({'status': 'error', 'message': str(e)}), 500
+    return jsonify({'status': 'ignored', 'paused': False, 'message': 'Bot is not paused.'})
+
 @app.route('/stop_bot', methods=['POST'])
 def stop_bot():
+    if os.path.exists(BOT_PAUSE_FILE):
+        try:
+            os.remove(BOT_PAUSE_FILE)
+        except Exception:
+            pass
     if os.path.exists(BOT_STATUS_FILE):
         try:
             os.remove(BOT_STATUS_FILE)

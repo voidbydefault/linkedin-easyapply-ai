@@ -5,9 +5,20 @@ from selenium.webdriver.common.action_chains import ActionChains
 import os
 
 def check_stop_signal():
-    """Checks if the bot should stop immediately."""
-    if not os.path.exists(os.path.join("config", ".bot_active")):
+    """Checks if the bot should stop immediately, or wait while paused."""
+    active_file = os.path.join("config", ".bot_active")
+    pause_file = os.path.join("config", ".bot_paused")
+
+    if not os.path.exists(active_file):
         raise Exception("STOP_SIGNAL")
+
+    if os.path.exists(pause_file):
+        print("⏸️ Bot paused. Waiting to resume...")
+        while os.path.exists(pause_file):
+            if not os.path.exists(active_file):
+                raise Exception("STOP_SIGNAL")
+            time.sleep(0.25)
+        print("▶️ Bot resumed.")
 
 def human_sleep(average=3.0, variance=0.5):
     """

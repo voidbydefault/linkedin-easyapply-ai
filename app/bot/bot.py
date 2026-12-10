@@ -23,7 +23,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 # Local modules
 from .database import JobDatabase
 from .forms import ApplicationForm
-from .utils import human_sleep, smart_click, scroll_slow, simulate_reading
+from .utils import check_stop_signal, human_sleep, smart_click, scroll_slow, simulate_reading
 
 class LinkedinEasyApply:
     def __init__(self, parameters, driver, ai_config, ai_handler_instance, user_profile, active_positions):
@@ -222,13 +222,13 @@ class LinkedinEasyApply:
             break_duration = random.randint(180, 420)
             print(f"\n--- ☕ Taking a random micro-break for {break_duration / 60:.1f} minutes... ---")
             for _ in range(break_duration):
+                check_stop_signal()
                 time.sleep(1) # Keep hard sleep for breaks, accurately measuring seconds
             print("--- Resuming work ---")
             self.apps_since_last_break = 0
             self.next_break_threshold = random.randint(7, 12)
 
-        if not os.path.exists(os.path.join("config", ".bot_active")):
-            raise Exception("STOP_SIGNAL")
+        check_stop_signal()
 
     def perform_idle_action(self):
         """

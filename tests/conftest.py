@@ -32,4 +32,5 @@ def isolate_user_directories(tmp_path, monkeypatch):
     monkeypatch.setattr(config_ui, "SECRETS_CONFIG", str(cfg_dir / "secrets.yaml"))
     monkeypatch.setattr(config_ui, "BIO_CONFIG", str(cfg_dir / "bio_config.yaml"))
     monkeypatch.setattr(config_ui, "BOT_STATUS_FILE", str(cfg_dir / ".bot_active"))
+    monkeypatch.setattr(config_ui, "BOT_PAUSE_FILE", str(cfg_dir / ".bot_paused"))
     monkeypatch.setattr(config_ui, "VERIFIED_STATUS", {})

@@ -302,10 +302,11 @@ if __name__ == '__main__':
         sys.stderr = sys_logger # Redirect stderr to same log
 
         # Cleanup stale status
-        if os.path.exists(os.path.join("config", ".bot_active")):
-            try:
-                os.remove(os.path.join("config", ".bot_active"))
-            except: pass
+        for stale_file in (os.path.join("config", ".bot_active"), os.path.join("config", ".bot_paused")):
+            if os.path.exists(stale_file):
+                try:
+                    os.remove(stale_file)
+                except: pass
 
         print("\n" + "!" * 60)
         print("PLEASE DO NOT ABUSE THE LINKEDIN PLATFORM OR THIS TOOL.")
