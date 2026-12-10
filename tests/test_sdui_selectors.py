@@ -1174,6 +1174,46 @@ class TestSduiAllFiltersFallback(unittest.TestCase):
             self.assertTrue(director_el.clicked)
             self.assertFalse(easy_apply_el.clicked)
 
+    def test_applies_filters_on_sdui_when_url_keeps_ignored_f_E(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            browser = FakeBrowser()
+            bot = _make_bot(browser, tmp_dir)
+            bot.parameters = {"experienceLevel": {"director": True, "executive": True}}
+            bot._include_easy_apply_filter = False
+
+            browser.current_url = "https://www.linkedin.com/jobs/search-results?skipRedirect=true&keywords=Vice%20President%20of%20Finance&f_TPR=r604800&f_E=5%2C6&infoNotice=ai-job-search"
+
+            all_filters_btn = FakeElement(tag="button", attrs={"componentkey": "SearchResults_AllFiltersButton"})
+            checkbox_el = FakeElement(tag="input", attrs={"type": "checkbox"})
+            director_el = FakeElement(tag="input", attrs={"aria-label": "Director"})
+            executive_el = FakeElement(tag="input", attrs={"aria-label": "Executive"})
+            show_results_el = FakeElement(tag="a", text="Show results")
+
+            original_find = browser.find_elements
+
+            def patched_find(by, value):
+                if by == By.CSS_SELECTOR and 'componentkey="SearchResults_AllFiltersButton"' in value:
+                    return [all_filters_btn]
+                if by == By.CSS_SELECTOR and 'Filter by Experience level' in value and 'checkbox' in value:
+                    return [checkbox_el]
+                if by == By.CSS_SELECTOR and 'aria-label="Director"' in value:
+                    return [director_el]
+                if by == By.CSS_SELECTOR and 'aria-label="Executive"' in value:
+                    return [executive_el]
+                if by == By.XPATH and "Show results" in value:
+                    return [show_results_el]
+                return original_find(by, value)
+
+            with patch.object(browser, "find_elements", side_effect=patched_find), \
+                 patch("app.bot.bot.human_sleep"), \
+                 patch("app.bot.bot.smart_click", side_effect=lambda br, el: el.click()):
+                res = bot._apply_sdui_all_filters()
+
+            self.assertTrue(res)
+            self.assertTrue(director_el.clicked)
+            self.assertTrue(executive_el.clicked)
+            self.assertTrue(show_results_el.clicked)
+
     def test_skips_drawer_when_url_params_already_present(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             browser = FakeBrowser()

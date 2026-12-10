@@ -1316,19 +1316,33 @@ class LinkedinEasyApply:
         finally:
             self.browser.implicitly_wait(4)
 
+    def _is_sdui_pill_checked(self, aria_label):
+        """Checks whether a top-bar SDUI filter pill checkbox is currently checked."""
+        self.browser.implicitly_wait(0)
+        try:
+            for el in self.browser.find_elements(By.CSS_SELECTOR, f'div[aria-label="{aria_label}"] input[type="checkbox"]'):
+                if el.is_selected() or el.get_attribute('checked') is not None:
+                    return True
+        except Exception:
+            pass
+        finally:
+            self.browser.implicitly_wait(4)
+        return False
+
     def _apply_sdui_all_filters(self):
         """Applies configured filters via LinkedIn's SDUI All Filters drawer when URL params were stripped."""
         current_url = getattr(self.browser, 'current_url', '') or ''
         params = getattr(self, 'parameters', None) or {}
 
-        need_easy_apply = getattr(self, '_include_easy_apply_filter', True) and 'f_AL=true' not in current_url
+        is_sdui_results = '/jobs/search-results' in current_url
+        need_easy_apply = getattr(self, '_include_easy_apply_filter', True) and (is_sdui_results or 'f_AL=true' not in current_url)
         exp_cfg = params.get('experienceLevel', {})
         active_exp = [k for k, v in exp_cfg.items() if v]
-        need_exp = bool(active_exp) and 'f_E=' not in current_url
-        need_remote = bool(params.get('remote')) and 'f_WT=' not in current_url
+        need_exp = bool(active_exp) and (not self._is_sdui_pill_checked('Filter by Experience level') if is_sdui_results else 'f_E=' not in current_url)
+        need_remote = bool(params.get('remote')) and (not self._is_sdui_pill_checked('Filter by Workplace type') if is_sdui_results else 'f_WT=' not in current_url)
         jt_cfg = params.get('jobTypes', {})
         active_jt = [k for k, v in jt_cfg.items() if v]
-        need_jt = bool(active_jt) and 'f_JT=' not in current_url
+        need_jt = bool(active_jt) and (not self._is_sdui_pill_checked('Filter by Employment type') if is_sdui_results else 'f_JT=' not in current_url)
         date_cfg = params.get('date', {})
         need_date = any(date_cfg.values()) and 'f_TPR=' not in current_url
 
@@ -1406,6 +1420,10 @@ class LinkedinEasyApply:
             elif date_cfg.get('month'):
                 if self._select_sdui_filter_option(('Past month',)):
                     toggled_any = True
+
+        if toggled_any:
+            human_sleep(0.5, 0.2)
+            print(f"🔎 Applied SDUI All-Filters (exp={active_exp if need_exp else []}, easy_apply={need_easy_apply})")
 
         self.browser.implicitly_wait(0)
         try:
